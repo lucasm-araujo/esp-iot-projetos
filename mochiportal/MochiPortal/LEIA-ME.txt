@@ -1,0 +1,162 @@
+================================================================================
+                          MOCHI PORTAL v2 - Brinquedo Eletronico
+                          Inspirado no Dasai Mochi
+================================================================================
+
+HARDWARE
+--------
+  Placa:    ESP32-C3 Super Mini
+  Display:  OLED SSD1306 128x64 I2C (endereco 0x3C)
+  Conexoes:
+    OLED SSD1306:     SDA = GPIO 8, SCL = GPIO 9, VCC = 3.3V, GND = GND
+    Botao:            GPIO 0 (entre GPIO0 e GND, usa pull-up interno)
+                       Pode usar o botao BOOT da propria placa
+    Buzzer passivo:   Sinal = GPIO 10 (PWM LEDC), GND = GND
+    MAX98357A (I2S):  BCLK = GPIO 4, LRC = GPIO 5, DIN = GPIO 6
+                       SD   = GPIO 7, VIN = 3.3V/5V, GND = GND
+                       GAIN = deixar flutuando (6 dB, volume moderado)
+
+  AUDIO — Como usar o MAX98357A
+  ------------------------------
+    1. Coloque arquivos WAV na pasta: data/audio/
+       happy.wav  |  sad.wav  |  punch.wav  |  sleep.wav  |  wake.wav  |  click.wav
+
+    2. Formato obrigatorio: WAV PCM, 16 kHz, 16-bit, mono
+       Converter com FFmpeg:
+         ffmpeg -i entrada.mp3 -ar 16000 -ac 1 -sample_fmt s16 saida.wav
+
+    3. Upload pelo Arduino IDE:
+       Instale a ferramenta "ESP32 LittleFS Data Upload"
+       Ferramentas > ESP32 LittleFS Data Upload
+       Isso envia tudo da pasta data/ para a flash do ESP32-C3.
+
+    4. Acesse o portal web > Sons > selecione MAX98357A > Salvar > Reinicie o Mochi
+
+ARQUITETURA DO PROJETO (30 arquivos)
+-------------------------------------
+  MochiPortal.ino           Entrada principal (setup/loop com todos os managers)
+  Config.h                  Pinos, constantes, defaults
+  Types.h                   Enums (FaceType, AnimationType, AudioDeviceType) e structs
+
+  DisplayManager.h/.cpp     Wrapper do OLED - init, brilho, clear
+  FaceManager.h/.cpp        Desenha 6 expressoes na tela (primitivas graficas)
+  ScrollManager.h/.cpp      Scroll de texto nao-bloqueante
+  WifiManager.h/.cpp        Cria Access Point (Mochi-Setup / 12345678)
+  PortalManager.h/.cpp      Servidor web com todas as rotas
+  StorageManager.h/.cpp     Persistencia em NVS (Preferences)
+  HtmlPages.h               Paginas HTML (tema escuro, responsivo)
+
+  ButtonManager.h/.cpp      Deteccao de cliques: single, double, triple, long, very-long
+  AnimationManager.h/.cpp   Sequenciador de animacoes faciais nao-bloqueante
+  AudioManager.h/.cpp       Fachada de audio (seleciona Buzzer ou MAX98357A)
+  BuzzerPlayer.h/.cpp       Melodias PWM nao-bloqueantes via LEDC
+  WavPlayer.h/.cpp          Placeholder para MAX98357A (I2S / WAV)
+
+  assets/audio/             Arquivos WAV placeholder para futuro MAX98357A
+
+COMO USAR
+---------
+
+1. ABRIR NA ARDUINO IDE
+   - Abra MochiPortal.ino
+   - Placa: ESP32C3 Dev Module
+   - Configuracoes da placa:
+     * USB CDC On Boot: Enabled
+     * Flash Size: 4MB
+     * Partition Scheme: Default 4MB
+   - Bibliotecas necessarias:
+     * Adafruit SSD1306
+     * Adafruit GFX Library
+
+2. FAZER UPLOAD
+   - Conecte o ESP32-C3 via USB
+   - Selecione a porta COM
+   - Clique em Upload
+
+3. CONECTAR NO WIFI
+   - No celular/notebook, procure a rede: Mochi-Setup
+   - Senha: 12345678
+
+4. ACESSAR O PORTAL
+   - Abra o navegador e acesse: http://192.168.4.1
+
+FUNCIONALIDADES
+---------------
+
+BOTAO FISICO (GPIO 0)
+  Clique simples     -> Carinho (animacao feliz + som)
+  Clique duplo       -> Soco (rosto bravo + animacao engraçada + som)
+  Clique triplo      -> UwU (animacao fofa + som)
+  Segurar 2 segundos -> Dormir (olhos fechados + som de bocejo)
+  Segurar 5 segundos -> Portal (piscadinha + som eletronico)
+  Qualquer clique    -> Acordar (se estiver dormindo)
+
+PORTAL WEB
+  /                  Painel de controle (expressoes + mensagens + status)
+  /interactions      Botoes de interacao (Carinho, Soco, Dormir, UwU, Acordar)
+  /sounds            Configuracao de audio (dispositivo, ativar/desativar)
+  /settings          Configuracoes (nome, brilho, velocidade scroll)
+
+ANIMACOES
+  Cada interacao dispara uma sequencia de rostos com timing proprio.
+  As animacoes rodam de forma nao-bloqueante (millis).
+  Ao terminar, retornam automaticamente ao rosto padrao.
+  Excecao: Dormir mantem o rosto de sono ate receber Acordar.
+
+SOM
+  Buzzer: melodias PWM nao-bloqueantes usando LEDC.
+    - Carinho/Soco/UwU/Acordar: melodias distintas
+    - Dormir: bocejo lento
+    - Portal: beep eletronico
+  MAX98357A: placeholder preparado para futura implementacao I2S/WAV.
+
+PERSISTENCIA (NVS)
+  Ao ligar, restaura:
+    - Ultima expressao selecionada
+    - Nome do Mochi
+    - Brilho do display
+    - Velocidade do scroll
+    - Dispositivo de audio selecionado
+    - Som ativado/desativado
+
+ROTAS DO SERVIDOR WEB
+  GET  /                    Pagina principal
+  GET  /face?type=smile     Muda expressao
+  GET  /message?text=...    Mostra mensagem no display
+  GET  /api/state           JSON com estado atual
+  GET  /settings            Pagina de configuracoes
+  GET  /api/settings        GET/POST configuracoes
+  GET  /interactions        Pagina de interacoes
+  GET  /api/interaction?type=X  Dispara animacao + som
+  GET  /sounds              Pagina de sons
+  GET  /api/sounds          GET/POST configuracoes de audio
+
+EXPRESSOES DISPONIVEIS
+  default  - Olhos retangulares com pupilas, boca neutra
+  smile    - Olhos elevados, sorriso grosso
+  sleepy   - Olhos fechados (linhas horizontais)
+  angry    - Sobrancelhas inclinadas, olhos menores
+  crying   - Lagrimas escorrendo, boca neutra
+  uwu      - Olhos em triangulo (^ ^), boca em W
+
+FUTURAS EXPANSOES (arquitetura preparada)
+------------------------------------------
+  - MAX98357A funcional: implementar WavPlayer com I2S + SPIFFS/LittleFS
+  - INMP441: microfone I2S (pinos WS=3, SD=4, SCK=2)
+  - Whisper: reconhecimento de fala
+  - ChatGPT: respostas por IA
+  - TTS: Text-to-Speech
+  - OTA: atualizacao Over-The-Air
+
+  Para adicionar: crie classes seguindo o mesmo padrao (.h/.cpp),
+  passe a referencia no construtor do PortalManager e instancie no
+  MochiPortal.ino.
+
+OBSERVACOES
+-----------
+  - O ESP32-C3 NAO tem acesso a internet. A rede Mochi-Setup e local.
+  - GPIO 0 e o botao BOOT. Nao segure durante o reset (entra em modo download).
+  - Se o display nao for encontrado, o sistema funciona sem ele.
+  - O codigo e 100% compilavel para ESP32-C3 Super Mini.
+  - Nenhuma funcao bloqueante (delay) foi utilizada. Tudo usa millis().
+================================================================================
